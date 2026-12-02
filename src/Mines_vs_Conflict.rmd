@@ -1,0 +1,355 @@
+---
+title: "Conflict and Mining Extraction Map in the DRC"
+author: "Spatial Analysis - ACLED & Mining Cadastre"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: flatly
+    toc: false
+---
+
+```{r global_setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+rm(list = ls())
+```
+
+#Loading libraries
+```{r}
+#install.packages("webshot2")
+library(webshot2)
+#Sys.setenv(CHROMOTE_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+library(tidyverse)
+library(leaflet)
+library(readxl)
+library(sf)        
+library(htmltools)
+library(leaflet.extras) # Required for the Heatmap
+```
+
+#Importing and preparing data : ACLED, CAMI data in subsets for each category of mines
+```{r}
+# External public inputs (not hosted in this repo; see data/DATA.md):
+# 1. Export DRC violent events (battles, violence against civilians,
+#    explosions/remote violence) from ACLED and save to data/ACLED_raw_export.xlsx
+# 2. Download DRC mining titles (GeoJSON) from CAMI and save to data/RDC_Mines.geojson
+path_acled    <- "../data/ACLED_raw_export.xlsx"
+path_cadastre <- "../data/RDC_Mines.geojson"
+
+df_acled <- read_excel(path_acled, sheet = 1) %>%
+  mutate(
+    latitude = as.numeric(latitude),
+    longitude = as.numeric(longitude),
+    fatalities = as.numeric(fatalities),
+    event_date = as.Date(event_date)
+  ) %>%
+  filter(!is.na(latitude) & !is.na(longitude))
+
+
+complete_cadastre <- st_read(path_cadastre, quiet = TRUE)
+
+# We create sub datasets of
+  # Types of mines : Artisanal, Industrial
+  # Exploration permits, Tailings / Waste Mining, Geological Research zones
+  # Restricted Areas, Quarries
+
+# 1. Artisanal Mining
+artisanal_mines <- complete_cadastre %>% filter(Type == "Zone d'Exploitation Artisanale")
+
+# 2. Industrial Mining (Combines Large and Small - Kept for Maps 1 & 2!)
+industrial_mines <- complete_cadastre %>% filter(Type %in% c("Permis d'Exploitation", "Permis d'Exploitation de la Petite Mine"))
+
+# 3. Exploration Permits
+exploration_mines <- complete_cadastre %>% filter(Type == "Permis de Recherches")
+
+# 4. Tailings / Waste Mining (Rejets)
+tailings_mines <- complete_cadastre %>% filter(Type == "Permis d'Exploitation des Rejets")
+
+# 5. Geological Research Zones
+geological_research <- complete_cadastre %>% filter(Type == "Zone de Recherches Géologiques")
+
+# 6. Restricted Areas (Zones Interdites)
+restricted_areas <- complete_cadastre %>% filter(Type == "Zone Interdite")
+
+# 7. Quarries (Grouping all "Carrières")
+quarries <- complete_cadastre %>% filter(grepl("Carrière", Type))
+
+# Global color palette for conflicts
+pal <- colorFactor(palette = "Set1", domain = df_acled$event_type)
+```
+
+#Interactive map generation : Industrial and Artisanal Mines vs Violence in DRC (Heatmap and clustering)
+```{r}
+leaflet() %>%
+  addProviderTiles(providers$CartoDB.Positron) %>%
+
+#ACLED Data
+  
+  # --- LAYER 1: CLUSTERING (Grouped points) ---
+  addCircleMarkers(
+    data = df_acled,
+    group = "Conflicts (Clustering)",
+    lng = ~longitude, lat = ~latitude,
+    color = ~pal(event_type),
+    fillOpacity = 0.7,
+    radius = 5,
+    clusterOptions = markerClusterOptions(), 
+    popup = ~paste0("<strong>Date:</strong> ", event_date, "<br><strong>Type:</strong> ", event_type, "<br><strong>Fatalities:</strong> ", fatalities)
+  ) %>%
+  
+  # --- LAYER 2: HEATMAP (Violence density) ---
+  addHeatmap(
+    data = df_acled,
+    group = "Violence Density (Heatmap)",
+    lng = ~longitude, lat = ~latitude,
+    intensity = ~fatalities,
+    blur = 20, max = 0.05, radius = 15
+  ) %>%
+  
+
+#Mines Data : Industrial and Artisanal mines
+  
+    # --- LAYER 3: INDUSTRIAL MINES ---
+  addPolygons(
+    data = industrial_mines,
+    group = "Industrial Mines",
+    color = "#B8860B", weight = 1.5, fillColor = "#FFD700", fillOpacity = 0.4,
+    highlightOptions = highlightOptions(weight = 3, color = "black", bringToFront = TRUE),
+    popup = ~paste0("<strong>Type:</strong> ", Type, "<br><strong>Operator:</strong> ", Parties, "<br><strong>Province:</strong> ", Region)
+  ) %>%
+
+  # --- LAYER 4: ARTISANAL ZONES ---
+  addPolygons(
+    data = artisanal_mines,
+    group = "Artisanal Zones",
+    color = "#8B0000", weight = 1.5, fillColor = "#FF4500", fillOpacity = 0.5,
+    highlightOptions = highlightOptions(weight = 3, color = "black", bringToFront = TRUE),
+    popup = ~paste0("<strong>Type:</strong> Artisanal Zone<br><strong>Status:</strong> ", StatusGrp, "<br><strong>Province:</strong> ", Region)
+  ) %>%
+  
+  # --- CONTROLS ---
+  addLayersControl(
+    baseGroups = c("Conflicts (Clustering)", "Violence Density (Heatmap)"), 
+    overlayGroups = c("Industrial Mines", "Artisanal Zones"),           
+    options = layersControlOptions(collapsed = FALSE)
+  ) %>%
+  
+  hideGroup("Violence Density (Heatmap)") %>%
+  
+  addLegend("bottomright", pal = pal, values = df_acled$event_type, title = "Conflict Types")
+```
+
+```{r}
+# ==========================================
+# 4. EXPLORATION MAP 
+# ==========================================
+
+pal_explore <- colorFactor(palette = "YlGnBu", domain = df_acled$event_type)
+
+#Opening Map 
+leaflet() %>%
+  addProviderTiles(providers$CartoDB.Positron) %>%
+  
+  # --- LAYER 1: VIOLENCE (ACLED) ---
+  addCircleMarkers(
+    data = df_acled,
+    group = "Violence (ACLED)",
+    lng = ~longitude, lat = ~latitude,
+    color = ~pal_explore(event_type),
+    fillColor = ~pal_explore(event_type),
+    fillOpacity = 0.4,
+    stroke = FALSE,
+    radius = ~ifelse(fatalities > 0, sqrt(fatalities) + 2, 2),
+    popup = ~paste0("<strong>Date:</strong> ", event_date, "<br><strong>Type:</strong> ", event_type)
+  ) %>%
+  
+  # --- LAYER 2: EXPLORATION PERMITS ---
+  addPolygons(
+    data = exploration_mines,
+    group = "Exploration Permits",
+    color = "#4682B4", weight = 0.5, fillColor = "#87CEFA", fillOpacity = 0.4,
+    popup = ~paste0(
+      "<strong>Type:</strong> Exploration Permit (PR)<br>",
+      "<strong>Holder:</strong> ", Parties, "<br>",
+      "<strong>Province:</strong> ", Region, "<br>",
+      "<strong>Granted:</strong> ", DteGranted
+    )
+  ) %>%
+  
+  # --- CONTROLS ---
+  addLayersControl(
+    overlayGroups = c("Violence (ACLED)", "Exploration Permits"),
+    options = layersControlOptions(collapsed = FALSE)
+  ) %>%
+  
+  addLegend("bottomright", pal = pal_explore, values = df_acled$event_type, title = "Conflict Types")
+```
+
+# MASTER MAP: ALL MINING SECTORS & CONFLICTS
+```{r}
+leaflet() %>%
+  addProviderTiles(providers$CartoDB.Positron) %>%
+  
+  # --- LAYER 1: CLUSTERING (Conflicts) ---
+  addCircleMarkers(
+    data = df_acled,
+    group = "Conflicts (Clustering)",
+    lng = ~longitude, lat = ~latitude,
+    color = ~pal(event_type), fillOpacity = 0.7, radius = 5,
+    clusterOptions = markerClusterOptions(), 
+    popup = ~paste0("<strong>Date:</strong> ", event_date, "<br><strong>Type:</strong> ", event_type, "<br><strong>Fatalities:</strong> ", fatalities)
+  ) %>%
+  
+  # --- LAYER 2: HEATMAP (Violence density) ---
+  addHeatmap(
+    data = df_acled, group = "Violence Density (Heatmap)",
+    lng = ~longitude, lat = ~latitude, intensity = ~fatalities, blur = 20, max = 0.05, radius = 15
+  ) %>%
+  
+  # --- LAYER 3: INDUSTRIAL MINES (Gold) ---
+  addPolygons(
+    data = industrial_mines, group = "Industrial Mines",
+    color = "#B8860B", weight = 1.5, fillColor = "#FFD700", fillOpacity = 0.5,
+    popup = ~paste0("<strong>Type:</strong> ", Type, "<br><strong>Operator:</strong> ", Parties, "<br><strong>Commodities:</strong> ", Commodities)
+  ) %>%
+
+  # --- LAYER 4: TAILINGS / REJETS (Purple) ---
+  addPolygons(
+    data = tailings_mines, group = "Tailings Licenses",
+    color = "#4B0082", weight = 1.5, fillColor = "#9370DB", fillOpacity = 0.5,
+    popup = ~paste0("<strong>Type:</strong> ", Type, "<br><strong>Operator:</strong> ", Parties)
+  ) %>%
+
+  # --- LAYER 5: ARTISANAL ZONES (Red) ---
+  addPolygons(
+    data = artisanal_mines, group = "Artisanal Zones",
+    color = "#8B0000", weight = 1.5, fillColor = "#FF4500", fillOpacity = 0.5,
+    popup = ~paste0("<strong>Type:</strong> Artisanal Zone<br><strong>Status:</strong> ", StatusGrp, "<br><strong>Province:</strong> ", Region)
+  ) %>%
+  
+  # --- LAYER 6: EXPLORATION PERMITS (Light Blue) ---
+  addPolygons(
+    data = exploration_mines, group = "Exploration Permits",
+    color = "#4682B4", weight = 1, fillColor = "#87CEFA", fillOpacity = 0.3,
+    popup = ~paste0("<strong>Type:</strong> Exploration Permit<br><strong>Holder:</strong> ", Parties, "<br><strong>Commodities:</strong> ", Commodities)
+  ) %>%
+
+  # --- LAYER 7: GEOLOGICAL RESEARCH (Dark Blue) ---
+  addPolygons(
+    data = geological_research, group = "Geological Research",
+    color = "#000080", weight = 1.5, fillColor = "#0000CD", fillOpacity = 0.4,
+    popup = ~paste0("<strong>Type:</strong> Geological Research Zone<br><strong>Province:</strong> ", Region)
+  ) %>%
+
+  # --- LAYER 8: QUARRIES (Brown) ---
+  addPolygons(
+    data = quarries, group = "Quarries (Carrières)",
+    color = "#8B4513", weight = 1, fillColor = "#DEB887", fillOpacity = 0.4,
+    popup = ~paste0("<strong>Type:</strong> ", Type, "<br><strong>Operator:</strong> ", Parties)
+  ) %>%
+
+  # --- LAYER 9: RESTRICTED AREAS (Black) ---
+  addPolygons(
+    data = restricted_areas, group = "Restricted Areas",
+    color = "#000000", weight = 2, fillColor = "#696969", fillOpacity = 0.6,
+    popup = ~paste0("<strong>Type:</strong> Restricted Area<br><strong>Status:</strong> ", Status)
+  ) %>%
+  
+  # --- CONTROLS ---
+  addLayersControl(
+    baseGroups = c("Conflicts (Clustering)", "Violence Density (Heatmap)"), 
+    overlayGroups = c(
+      "Industrial Mines", 
+      "Tailings Licenses",
+      "Artisanal Zones", 
+      "Exploration Permits", 
+      "Geological Research",
+      "Quarries (Carrières)",
+      "Restricted Areas"
+    ),           
+    options = layersControlOptions(collapsed = FALSE)
+  ) %>%
+  
+  # Hide secondary groups by default so the map is readable at startup
+  hideGroup(c(
+    "Violence Density (Heatmap)", 
+    "Tailings Licenses",
+    "Exploration Permits", 
+    "Geological Research", 
+    "Quarries (Carrières)",
+    "Restricted Areas"
+  )) %>%
+  
+  addLegend("bottomright", pal = pal, values = df_acled$event_type, title = "Conflict Types")
+
+```
+```{r}
+# FINAL STATIC MAP (display only): heatmap + 3 mine layers, no layer control
+
+# Legend for the three mining sectors shown (colors match the fillColor below)
+mine_legend_colors <- c("#FFD700", "#E6007E", "#87CEFA")
+mine_legend_labels <- c("Industrial Mines", "Artisanal Zones", "Exploration Permits")
+
+heat_legend_html <- paste0(
+  "<div style='background: rgba(255,255,255,0.85); padding: 6px 8px; ",
+  "border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,0.3); font-family: sans-serif;'>",
+  "<div style='font-weight: bold; font-size: 12px; margin-bottom: 4px;'>Violence density</div>",
+  "<div style='width: 150px; height: 12px; border: 1px solid #888; ",
+  "background: linear-gradient(to right, #0000FF, #00FFFF, #00FF00, #FFFF00, #FFA500, #FF0000);'></div>",
+  "<div style='display: flex; justify-content: space-between; font-size: 11px; margin-top: 2px;'>",
+  "<span>Low</span><span>High</span></div></div>"
+)
+
+map_fixed <- leaflet(options = leafletOptions(zoomControl = FALSE, zoomSnap = 0.1)) %>%
+  addProviderTiles(providers$CartoDB.Positron) %>%
+  fitBounds(lng1 = 11.8, lat1 = -13.8, lng2 = 31.5, lat2 = 5.6) %>%
+
+  # Heatmap (violence density)
+  addHeatmap(
+    data = df_acled,
+    lng = ~longitude, lat = ~latitude, #intensity = ~fatalities,
+    blur = 20, max = 0.02, radius = 15
+  ) %>%
+
+  # Industrial mines (gold)
+  addPolygons(
+    data = industrial_mines,
+    color = "#B8860B", weight = 1.5, fillColor = "#FFD700", fillOpacity = 0.5
+  ) %>%
+
+  # Artisanal zones (red)
+addPolygons(
+  data = artisanal_mines,
+  color = "#7A0040", weight = 1.5, fillColor = "#E6007E", fillOpacity = 0.55
+) %>%
+
+  # Exploration permits (light blue)
+  addPolygons(
+    data = exploration_mines,
+    color = "#4682B4", weight = 1, fillColor = "#87CEFA", fillOpacity = 0.3
+  ) %>%
+
+  # Legends
+  addLegend(
+    position = "bottomright",
+    colors = mine_legend_colors,
+    labels = mine_legend_labels,
+    title = "Mining sectors",
+    opacity = 0.6
+  ) %>%
+  addControl(position = "bottomleft", html = heat_legend_html)
+
+map_fixed
+```
+
+```{r}
+library(htmlwidgets)
+
+# Save the widget on its own, then render it to a high-res PNG
+saveWidget(map_fixed, "map_fixed.html", selfcontained = TRUE)
+
+webshot2::webshot(
+  "map_fixed.html", "carte_rdc_static.png",
+  vwidth = 2400, vheight = 1500, zoom = 2, delay = 8
+)
+```
+

@@ -1,0 +1,57 @@
+---
+title: 'Exploratory Data Analysis: Sexual Violence Reporting Bias (ACLED)'
+author: "Marius Aznar"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    highlight: tango
+  html_document:
+    toc: true
+    toc_depth: '3'
+    df_print: paged
+editor_options:
+  markdown:
+    wrap: 72
+---
+
+#Importing Libraries
+
+```{r setup, include=FALSE}
+rm(list = ls())
+#install.packages(c("readxl",dplyr", "vars", "tseries", "MSwM"))
+
+# Load necessary libraries
+library(readxl)
+library(dplyr)
+```
+
+#Opening files and creating datasets : df_final : ACLED + IMF + ICSG
+df_final_AM : Asian Metal
+
+```{r, fig.width=14, fig.height=9, dpi=300}
+file_path <- "../data/ACLED_Sexual_Violence.xlsx"
+
+raw_violent <- read_excel(file_path, sheet = "ACLED Annual Violent events")
+raw_sexual  <- read_excel(file_path, sheet = "ACLED Annual Sexual V")
+
+df_sv <- raw_violent %>%
+  rename(Violent = `Number of violent events`) %>%
+  left_join(rename(raw_sexual, Sexual = `Sum Sexual Violence`), by = "Date") %>%
+  mutate(Share = 1000 * Sexual / Violent)
+
+sv_ts <- ts(df_sv$Share, start = 1997, frequency = 1)
+
+plot(sv_ts, type = "n", yaxs = "i", ylim = c(0, 110),
+     xlab = "Year",
+     ylab = "Sexual violence events per 1,000 violent events")
+rect(1993, par("usr")[3], 2003, par("usr")[4], col = "grey90", border = NA)
+lines(sv_ts, lwd = 2)
+points(time(sv_ts), sv_ts, pch = 16)
+text(1997, par("usr")[4] * 0.95,
+     "UN Mapping Report window (1993-2003)", pos = 4, cex = 0.8, col = "grey40")
+box()
+```
+
