@@ -13,7 +13,7 @@ armed conflict intensity in the Democratic Republic of the Congo (ACLED).
 - **Executive summary (6 pages):** [`MT_Summary_ENG_AZNAR_Marius.pdf`](MT_Summary_ENG_AZNAR_Marius.pdf)
 - **Full thesis (UPCommons):** [hdl.handle.net/2117/482138](https://hdl.handle.net/2117/482138)
 
-![Spatial overlap between armed conflict and mining titles in the DRC (1997–2025)](assets/Map_Conflicts_Events.jpg)
+![Spatial overlap between armed conflict and mining titles in the DRC (1997–2025)](assets/Map_Conflicts_Events.png)
 
 ## Key findings
 
