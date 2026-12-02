@@ -1,0 +1,1223 @@
+---
+title: 'Exploratory Data Analysis : Mineral Price Shocks and Conflict Intensity in
+  the DRC'
+author: "Marius Aznar"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    highlight: tango
+  html_document:
+    toc: true
+    toc_depth: '3'
+    df_print: paged
+editor_options:
+  markdown:
+    wrap: 72
+---
+
+#Importing Libraries
+
+```{r setup, include=FALSE}
+rm(list = ls())
+#install.packages(c("readxl",dplyr", "vars", "tseries", "MSwM"))
+
+# Load necessary libraries
+library(readxl)
+library(dplyr)
+library(vars)     # For standard Vector Autoregression
+library(tseries)  # For Augmented Dickey-Fuller (ADF) tests
+library(corrplot)
+library(lmtest)
+```
+
+#Opening files and creating datasets : df_final : ACLED + IMF + ICSG
+df_final_AM : Asian Metal
+
+```{r}
+file_path <- "../data/Monthly_database_2505.xlsx"
+raw_ACLED <- read_excel(file_path, sheet = "ACLED Violent events")
+raw_IMF   <- read_excel(file_path, sheet = "IMF Prices")
+raw_ICSG  <- read_excel(file_path, sheet = "ICSG Monthly copper World") %>%
+  dplyr::select(Date, `Congo DR`, `World-(DRC)`)
+raw_FRED  <- read_excel(file_path, sheet = "FRED Diamond Prices") %>%
+  dplyr::select(Date, IP7102)
+raw_BCC   <- read_excel(file_path, sheet = "BCC Monthly Prod")
+raw_AsianMetal <-read_excel(file_path, sheet = "Asian Metal Prices")
+summary(raw_AsianMetal)
+
+df_merged <- raw_ACLED %>%
+  inner_join(raw_IMF, by = "Date") %>%
+  inner_join(raw_ICSG, by = "Date") %>%
+  inner_join(raw_FRED, by = "Date")
+
+df_final <- df_merged %>%
+  rename(
+    Events        = `Number of violent events`,
+    Fatalities    = `Sum Fatalities`,
+    Price_Gold = `Somme de Gold, Fixing Committee of the London Bullion Market Association, London 3 PM fixed price, US$ per troy ounce`,
+    Price_Tin     = `Somme de Tin, standard grade, LME spot price, US$ per metric ton`,
+    Price_Copper  = `Somme de Copper, grade A cathode, LME spot price, CIF European ports, US$ per metric ton`,
+    Price_Cobalt  = `Somme de Cobalt, minimum 99.80% purity, LME spot price, USD/ton`,
+    Price_Diamond = IP7102,
+    Prod_DRC      = `Congo DR`,
+    Prod_World_NoDRC = `World-(DRC)`
+  ) %>%
+  arrange(Date)
+  summary(df_final)
+
+df_final_AM <-raw_AsianMetal %>%
+  rename(
+    Price_Tantalum_AM = `Moyenne de Price Data-Tantalum Conc. Ta2O5 30%min CIF China USD/mt Ta2O5-Mid`,
+    Price_Tin_AM      = `Moyenne de Price Data-Tin Conc. 60%min Delivered China USD/mt-Mid`,
+    Price_Tungsten_AM = `Moyenne de Price Data-Tungsten Ore WO3 50%min FOB Africa USD/mt-Mid`,
+    Price_Copper_AM   = `Moyenne de Price Data-Copper Conc. TC 25%min CIF China USD/mt-Mid`,
+    Price_Cobalt_AM   = `Moyenne de Cobalt Conc. 6-8% CIF China USD/mt Co-Mid`
+    ) %>%
+    arrange(Date)
+    summary(df_final_AM)
+
+df_final_BCC <-raw_BCC %>%
+  rename(
+    Prod_Copper_BCC      = `Cuivre (t.m.)`,
+    Prod_Cobalt_BCC      = `Cobalt (t.m.)`,
+    Prod_Diamond_Art_BCC = `Diamant Artisanal (1 000 c)`,
+    Prod_Gold_BCC        = `Or brut (Kilo)`,
+    Prod_Cass_BCC        = `Cassitérite (t.m.)`,
+    Prod_Wolf_BCC        = `Wolframite (t.m.)`,
+    Prod_Coltan_BCC      = `Coltan (t.m.)`
+    ) %>%
+    dplyr::select(Date, Prod_Copper_BCC, Prod_Cobalt_BCC, Prod_Diamond_Art_BCC,
+                  Prod_Gold_BCC, Prod_Cass_BCC, Prod_Wolf_BCC, Prod_Coltan_BCC) %>%
+    arrange(Date)
+    summary(df_final_BCC)
+```
+
+#Univariate Analysis of ACLED Data : Number of Violent events and fatalities
+Data goes from 1997 to 02/2025 for both violent events and fatalities
+
+##Plotting Data : Violent events and fatalities
+
+```{r}
+serie_events <- ts(df_final$Events, start = c(1997, 2), frequency = 12)
+plot(serie_events, main="Evolution of violent events in DRC")
+abline(v=1997:2025, col=4, lty=3)
+
+serie_fatalities <- ts(df_final$Fatalities, start = c(1997, 2), frequency = 12)
+plot(serie_fatalities, main="Evolution of fatalities in DRC")
+abline(v=1997:2025, col=4, lty=3)
+```
+
+##Variance Analysis No seasonality in years
+
+```{r}
+boxplot(serie_events ~ floor(time(serie_events)), main="Boxplot by year")
+year <- floor(time(serie_events))
+m <- tapply(serie_events, year, mean)
+v <- tapply(serie_events, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_events)
+
+boxplot(serie_fatalities ~ floor(time(serie_fatalities)), main="Boxplot by year")
+year <- floor(time(serie_fatalities))
+m <- tapply(serie_fatalities, year, mean)
+v <- tapply(serie_fatalities, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_fatalities)
+```
+
+##Events
+
+```{r}
+
+srserie_events <- sqrt(serie_events)
+
+boxplot(srserie_events ~ floor(time(srserie_events)), main="Boxplot by year")
+year <- floor(time(srserie_events))
+m <- tapply(srserie_events, year, mean)
+v <- tapply(srserie_events, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(srserie_events)
+
+# Regular difference to stabilize the mean
+d1srserie_events <- diff(srserie_events)
+
+```
+
+##Fatalities
+
+```{r}
+srserie_fatalities <- sqrt(serie_fatalities)
+
+boxplot(srserie_fatalities ~ floor(time(srserie_fatalities)), main="Boxplot by year")
+year <- floor(time(srserie_fatalities))
+m <- tapply(srserie_fatalities, year, mean)
+v <- tapply(srserie_fatalities, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(srserie_fatalities)
+
+# Regular difference to stabilize the mean
+d1srserie_fatalities <- diff(srserie_fatalities)
+
+```
+
+#Univariate Analysis of IMF Data : Gold, Tin, Copper, Cobalt
+
+##Gold
+
+```{r}
+serie_Gold <- ts(df_final$Price_Gold, start = c(1997, 2), frequency = 12)
+plot(serie_Gold, main="Evolution of London Bullion market Gold Price in USD/troy ounce")
+abline(v=1997:2025, col=4, lty=3)
+
+boxplot(serie_Gold ~ floor(time(serie_Gold)), main="Boxplot by year Gold")
+year <- floor(time(serie_Gold))
+m <- tapply(serie_Gold, year, mean)
+v <- tapply(serie_Gold, year, var)
+plot(v ~ m, main="Variance vs Mean Gold")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Gold)
+
+lnserie_Gold <- log(serie_Gold)
+
+boxplot(lnserie_Gold ~ floor(time(lnserie_Gold)), main="Boxplot by year")
+year <- floor(time(lnserie_Gold))
+m <- tapply(lnserie_Gold, year, mean)
+v <- tapply(lnserie_Gold, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Gold)
+
+# Regular difference on the log series to stabilize the mean
+d1lnserie_Gold <- diff(lnserie_Gold)
+sd(log(df_final$Price_Gold + 1))
+exp(mean(log(df_final$Price_Gold + 1)))
+
+```
+
+##Tin
+
+```{r}
+serie_Tin <- ts(df_final$Price_Tin, start = c(1997, 2), frequency = 12)
+plot(serie_Tin, main="Evolution of LME Tin Price in USD/ton")
+abline(v=1997:2025, col=4, lty=3)
+
+boxplot(serie_Tin ~ floor(time(serie_Tin)), main="Boxplot by year Tin")
+year <- floor(time(serie_Tin))
+m <- tapply(serie_Tin, year, mean)
+v <- tapply(serie_Tin, year, var)
+plot(v ~ m, main="Variance vs Mean Tin")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Tin)
+
+lnserie_Tin <- log(serie_Tin)
+
+boxplot(lnserie_Tin ~ floor(time(lnserie_Tin)), main="Boxplot by year")
+year <- floor(time(lnserie_Tin))
+m <- tapply(lnserie_Tin, year, mean)
+v <- tapply(lnserie_Tin, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Tin)
+
+# Regular difference on the log series to stabilize the mean
+d1lnserie_Tin <- diff(lnserie_Tin)
+
+```
+
+##Copper
+
+```{r}
+serie_Copper <- ts(df_final$Price_Copper, start = c(1997, 2), frequency = 12)
+plot(serie_Copper, main="Evolution of LME Copper Price in USD/ton")
+abline(v=1997:2025, col=4, lty=3)
+
+boxplot(serie_Copper ~ floor(time(serie_Copper)), main="Boxplot by year Copper")
+year <- floor(time(serie_Copper))
+m <- tapply(serie_Copper, year, mean)
+v <- tapply(serie_Copper, year, var)
+plot(v ~ m, main="Variance vs Mean Copper")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Copper)
+
+lnserie_Copper <- log(serie_Copper)
+
+boxplot(lnserie_Copper ~ floor(time(lnserie_Copper)), main="Boxplot by year")
+year <- floor(time(lnserie_Copper))
+m <- tapply(lnserie_Copper, year, mean)
+v <- tapply(lnserie_Copper, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Copper)
+
+# Regular difference on the log series to stabilize the mean
+d1lnserie_Copper <- diff(lnserie_Copper)
+
+```
+
+##Cobalt
+
+```{r}
+serie_Cobalt <- ts(df_final$Price_Cobalt, start = c(1997, 2), frequency = 12)
+plot(serie_Cobalt, main="Evolution of LME Cobalt Price in USD/ton")
+abline(v=1997:2025, col=4, lty=3)
+
+boxplot(serie_Cobalt ~ floor(time(serie_Cobalt)), main="Boxplot by year Cobalt")
+year <- floor(time(serie_Cobalt))
+m <- tapply(serie_Cobalt, year, mean)
+v <- tapply(serie_Cobalt, year, var)
+plot(v ~ m, main="Variance vs Mean Cobalt")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Cobalt)
+
+lnserie_Cobalt <- log(serie_Cobalt)
+
+boxplot(lnserie_Cobalt ~ floor(time(lnserie_Cobalt)), main="Boxplot by year")
+year <- floor(time(lnserie_Cobalt))
+m <- tapply(lnserie_Cobalt, year, mean)
+v <- tapply(lnserie_Cobalt, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Cobalt)
+
+# Regular difference on the log series to stabilize the mean
+d1lnserie_Cobalt <- diff(lnserie_Cobalt)
+
+```
+
+#Univariate Analysis of FRED Data : Diamond Import Price Index (IP7102)
+
+##Diamond
+
+```{r}
+serie_Diamond <- ts(df_final$Price_Diamond, start = c(1997, 2), frequency = 12)
+plot(serie_Diamond, main="Evolution of BLS Diamond Import Price Index (2000=100)")
+abline(v=1997:2025, col=4, lty=3)
+
+boxplot(serie_Diamond ~ floor(time(serie_Diamond)), main="Boxplot by year Diamond")
+year <- floor(time(serie_Diamond))
+m <- tapply(serie_Diamond, year, mean)
+v <- tapply(serie_Diamond, year, var)
+plot(v ~ m, main="Variance vs Mean Diamond")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Diamond)
+
+lnserie_Diamond <- log(serie_Diamond)
+
+boxplot(lnserie_Diamond ~ floor(time(lnserie_Diamond)), main="Boxplot by year")
+year <- floor(time(lnserie_Diamond))
+m <- tapply(lnserie_Diamond, year, mean)
+v <- tapply(lnserie_Diamond, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Diamond)
+
+# Regular difference on the log series to stabilize the mean
+d1lnserie_Diamond <- diff(lnserie_Diamond)
+sd(log(df_final$Price_Diamond + 1))
+exp(mean(log(df_final$Price_Diamond + 1)))
+```
+
+#Univariate Analysis of Asian Metal Data : Concentrate Price of 3T +
+Cobalt/Copper
+
+##Tin
+
+```{r}
+##Plotting Data
+df_Tin_AM <- df_final_AM %>%
+  dplyr::select(Date, Price_Tin_AM) %>%
+  filter(!is.na(Price_Tin_AM))
+#Start date detection
+start_year_tin  <- as.numeric(format(min(df_Tin_AM$Date), "%Y"))
+start_month_tin <- as.numeric(format(min(df_Tin_AM$Date), "%m"))
+#Serie
+serie_Tin_AM<- ts(df_Tin_AM$Price_Tin_AM, start = c(start_year_tin, start_month_tin), frequency = 12)
+plot(serie_Tin_AM, main = "Evolution of Tin AM Price in USD/ton", ylab = "USD", xlab = "Date", col = "blue")
+abline(v=start_year_tin:2026, col=4, lty=3)
+
+boxplot(serie_Tin_AM ~ floor(time(serie_Tin_AM)), main="Boxplot by year Tin_AM")
+year <- floor(time(serie_Tin_AM))
+m <- tapply(serie_Tin_AM, year, mean)
+v <- tapply(serie_Tin_AM, year, var)
+plot(v ~ m, main="Variance vs Mean Tin_AM")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Tin_AM)
+
+lnserie_Tin_AM <- log(serie_Tin_AM)
+
+boxplot(lnserie_Tin_AM ~ floor(time(lnserie_Tin_AM)), main="Boxplot by year")
+year <- floor(time(lnserie_Tin_AM))
+m <- tapply(lnserie_Tin_AM, year, mean)
+v <- tapply(lnserie_Tin_AM, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Tin_AM)
+
+# Regular difference on the log series to stabilize the mean
+d1lnserie_Tin_AM <- diff(lnserie_Tin_AM)
+
+```
+
+##Tantalum
+
+```{r}
+##Plotting Data
+df_Tantalum_AM <- df_final_AM %>%
+  dplyr::select(Date, Price_Tantalum_AM) %>%
+  filter(!is.na(Price_Tantalum_AM))
+#Start date detection
+start_year_tantalum  <- as.numeric(format(min(df_Tantalum_AM$Date), "%Y"))
+start_month_tantalum <- as.numeric(format(min(df_Tantalum_AM$Date), "%m"))
+#Serie
+serie_Tantalum_AM<- ts(df_Tantalum_AM$Price_Tantalum_AM, start = c(start_year_tantalum, start_month_tantalum), frequency = 12)
+plot(serie_Tantalum_AM, main = "Evolution of Tantalum Price in USD/ton", ylab = "USD", xlab = "Date", col = "blue")
+abline(v=start_year_tantalum:2026, col=4, lty=3)
+
+boxplot(serie_Tantalum_AM ~ floor(time(serie_Tantalum_AM)), main="Boxplot by year Tantalum_AM")
+year <- floor(time(serie_Tantalum_AM))
+m <- tapply(serie_Tantalum_AM, year, mean)
+v <- tapply(serie_Tantalum_AM, year, var)
+plot(v ~ m, main="Variance vs Mean Tantalum_AM")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Tantalum_AM)
+
+lnserie_Tantalum_AM <- log(serie_Tantalum_AM)
+
+boxplot(lnserie_Tantalum_AM ~ floor(time(lnserie_Tantalum_AM)), main="Boxplot by year")
+year <- floor(time(lnserie_Tantalum_AM))
+m <- tapply(lnserie_Tantalum_AM, year, mean)
+v <- tapply(lnserie_Tantalum_AM, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Tantalum_AM)
+
+# Regular difference on the log series to stabilize the mean
+d1lnserie_Tantalum_AM <- diff(lnserie_Tantalum_AM)
+
+```
+
+##Tungsten
+
+```{r}
+##Plotting Data
+df_Tungsten_AM <- df_final_AM %>%
+  dplyr::select(Date, Price_Tungsten_AM) %>%
+  filter(!is.na(Price_Tungsten_AM))
+#Start date detection
+start_year_tungsten  <- as.numeric(format(min(df_Tungsten_AM$Date), "%Y"))
+start_month_tungsten <- as.numeric(format(min(df_Tungsten_AM$Date), "%m"))
+#Serie
+serie_Tungsten_AM<- ts(df_Tungsten_AM$Price_Tungsten_AM, start = c(start_year_tungsten, start_month_tungsten), frequency = 12)
+plot(serie_Tungsten_AM, main = "Evolution of Tungsten Price in USD/ton", ylab = "USD", xlab = "Date", col = "blue")
+abline(v=start_year_tungsten:2026, col=4, lty=3)
+
+boxplot(serie_Tungsten_AM ~ floor(time(serie_Tungsten_AM)), main="Boxplot by year Tungsten_AM")
+year <- floor(time(serie_Tungsten_AM))
+m <- tapply(serie_Tungsten_AM, year, mean)
+v <- tapply(serie_Tungsten_AM, year, var)
+plot(v ~ m, main="Variance vs Mean Tungsten_AM")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Tungsten_AM)
+
+lnserie_Tungsten_AM <- log(serie_Tungsten_AM)
+
+boxplot(lnserie_Tungsten_AM ~ floor(time(lnserie_Tungsten_AM)), main="Boxplot by year")
+year <- floor(time(lnserie_Tungsten_AM))
+m <- tapply(lnserie_Tungsten_AM, year, mean)
+v <- tapply(lnserie_Tungsten_AM, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Tungsten_AM)
+
+# Regular difference on the log series to stabilize the mean
+d1lnserie_Tungsten_AM <- diff(lnserie_Tungsten_AM)
+
+d2lnserie_Tungsten_AM <- diff(d1lnserie_Tungsten_AM)
+
+```
+
+##Copper 
+Data is the the treatment charge of Chinese Factory : therefore it can be negative (factories can pay to treat copper when there is not enough copper produced when activity is low) With negative values we have to do a simple difference and we cannot apply a log to the serie
+
+```{r}
+##Plotting Data
+df_Copper_AM <- df_final_AM %>%
+  dplyr::select(Date, Price_Copper_AM) %>%
+  filter(!is.na(Price_Copper_AM))
+#Start date detection
+start_year_copper  <- as.numeric(format(min(df_Copper_AM$Date), "%Y"))
+start_month_copper <- as.numeric(format(min(df_Copper_AM$Date), "%m"))
+#Serie
+serie_Copper_AM<- ts(df_Copper_AM$Price_Copper_AM, start = c(start_year_copper, start_month_copper), frequency = 12)
+plot(serie_Copper_AM, main = "Evolution of Copper Concentrate Treatment Charges (TC) in USD/ton.", ylab = "USD", xlab = "Date", col = "blue")
+abline(v=start_year_copper:2026, col=4, lty=3)
+
+boxplot(serie_Copper_AM ~ floor(time(serie_Copper_AM)), main="Boxplot by year Copper_AM")
+year <- floor(time(serie_Copper_AM))
+m <- tapply(serie_Copper_AM, year, mean)
+v <- tapply(serie_Copper_AM, year, var)
+plot(v ~ m, main="Variance vs Mean Copper_AM")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Copper_AM)
+
+# Regular difference on the log series to stabilize the mean
+d1serie_Copper_AM <- diff(serie_Copper_AM)
+
+```
+
+##Cobalt
+
+```{r}
+##Plotting Data
+df_Cobalt_AM <- df_final_AM %>%
+  dplyr::select(Date, Price_Cobalt_AM) %>%
+  filter(!is.na(Price_Cobalt_AM))
+#Start date detection
+start_year_Cobalt  <- as.numeric(format(min(df_Cobalt_AM$Date), "%Y"))
+start_month_Cobalt <- as.numeric(format(min(df_Cobalt_AM$Date), "%m"))
+#Serie
+serie_Cobalt_AM<- ts(df_Cobalt_AM$Price_Cobalt_AM, start = c(start_year_Cobalt, start_month_Cobalt), frequency = 12)
+plot(serie_Cobalt_AM, main = "Evolution of Cobalt Price in USD/ton", ylab = "USD", xlab = "Date", col = "blue")
+abline(v=start_year_Cobalt:2026, col=4, lty=3)
+
+boxplot(serie_Cobalt_AM ~ floor(time(serie_Cobalt_AM)), main="Boxplot by year Cobalt_AM")
+year <- floor(time(serie_Cobalt_AM))
+m <- tapply(serie_Cobalt_AM, year, mean)
+v <- tapply(serie_Cobalt_AM, year, var)
+plot(v ~ m, main="Variance vs Mean Cobalt_AM")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Cobalt_AM)
+
+lnserie_Cobalt_AM <- log(serie_Cobalt_AM)
+
+boxplot(lnserie_Cobalt_AM ~ floor(time(lnserie_Cobalt_AM)), main="Boxplot by year")
+year <- floor(time(lnserie_Cobalt_AM))
+m <- tapply(lnserie_Cobalt_AM, year, mean)
+v <- tapply(lnserie_Cobalt_AM, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Cobalt_AM)
+
+# Regular difference on the log series to stabilize the mean
+d1lnserie_Cobalt_AM <- diff(lnserie_Cobalt_AM)
+
+```
+
+#Univariate Analysis of ICSG Data : Production of DRC and World
+without DRC ##Plotting Data
+
+```{r}
+serie_DRC<- ts(df_final$Prod_DRC, start = c(1997, 2), frequency = 12)
+plot(serie_DRC, main="Evolution of DRC copper production in kt")
+abline(v=1997:2025, col=4, lty=3)
+
+serie_World <- ts(df_final$Prod_World_NoDRC, start = c(1997, 2), frequency = 12)
+plot(serie_World, main="Evolution of World copper production in kt")
+abline(v=1997:2025, col=4, lty=3)
+```
+
+##Variance Analysis of Productions of Copper No seasonality in years
+
+```{r}
+boxplot(serie_DRC ~ floor(time(serie_DRC)), main="Boxplot by year")
+year <- floor(time(serie_DRC))
+m <- tapply(serie_DRC, year, mean)
+v <- tapply(serie_DRC, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_DRC)
+
+boxplot(serie_World ~ floor(time(serie_World)), main="Boxplot by year")
+year <- floor(time(serie_World))
+m <- tapply(serie_World, year, mean)
+v <- tapply(serie_World, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_World)
+```
+
+##Log Transformation of Production of Copper production
+
+All series are stationnary after singular difference done to the log
+No seasonnality for DRC copper Production
+But yearly seasonnality for World without DRC caused by Chile's copper production
+```{r}
+lnserie_DRC <- log(serie_DRC)
+
+boxplot(lnserie_DRC ~ floor(time(lnserie_DRC)), main="Boxplot by year")
+year <- floor(time(lnserie_DRC))
+m <- tapply(lnserie_DRC, year, mean)
+v <- tapply(lnserie_DRC, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_DRC)
+
+# Regular difference on the log series to stabilize the mean
+d1lnserie_Prod_DRC <- diff(lnserie_DRC)
+
+lnserie_World <- log(serie_World)
+
+boxplot(lnserie_World ~ floor(time(lnserie_World)), main="Boxplot by year")
+year <- floor(time(lnserie_World))
+m <- tapply(lnserie_World, year, mean)
+v <- tapply(lnserie_World, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_World)
+
+# Regular difference on the log series to stabilize the mean
+d1lnserie_Prod_World_NoDRC<- diff(lnserie_World)
+
+```
+
+#Univariate Analysis of BCC Data : DRC national production
+
+BCC series start in 04/2006. log(x+1) used because of zero-months.
+
+##Copper BCC
+
+```{r}
+df_Copper_BCC <- df_final_BCC %>%
+  dplyr::select(Date, Prod_Copper_BCC) %>%
+  filter(!is.na(Prod_Copper_BCC))
+start_year_cu  <- as.numeric(format(min(df_Copper_BCC$Date), "%Y"))
+start_month_cu <- as.numeric(format(min(df_Copper_BCC$Date), "%m"))
+serie_Copper_BCC <- ts(df_Copper_BCC$Prod_Copper_BCC, start = c(start_year_cu, start_month_cu), frequency = 12)
+plot(serie_Copper_BCC, main = "Evolution of DRC Copper production (BCC) in t", ylab = "t", xlab = "Date", col = "blue")
+abline(v=start_year_cu:2025, col=4, lty=3)
+
+boxplot(serie_Copper_BCC ~ floor(time(serie_Copper_BCC)), main="Boxplot by year Copper_BCC")
+year <- floor(time(serie_Copper_BCC))
+m <- tapply(serie_Copper_BCC, year, mean)
+v <- tapply(serie_Copper_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean Copper_BCC")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Copper_BCC)
+
+lnserie_Copper_BCC <- log(serie_Copper_BCC + 1)
+
+boxplot(lnserie_Copper_BCC ~ floor(time(lnserie_Copper_BCC)), main="Boxplot by year")
+year <- floor(time(lnserie_Copper_BCC))
+m <- tapply(lnserie_Copper_BCC, year, mean)
+v <- tapply(lnserie_Copper_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Copper_BCC)
+
+d1lnserie_Copper_BCC <- diff(lnserie_Copper_BCC)
+
+```
+
+##Cobalt BCC
+
+```{r}
+df_Cobalt_BCC <- df_final_BCC %>%
+  dplyr::select(Date, Prod_Cobalt_BCC) %>%
+  filter(!is.na(Prod_Cobalt_BCC))
+start_year_co  <- as.numeric(format(min(df_Cobalt_BCC$Date), "%Y"))
+start_month_co <- as.numeric(format(min(df_Cobalt_BCC$Date), "%m"))
+serie_Cobalt_BCC <- ts(df_Cobalt_BCC$Prod_Cobalt_BCC, start = c(start_year_co, start_month_co), frequency = 12)
+plot(serie_Cobalt_BCC, main = "Evolution of DRC Cobalt production (BCC) in t", ylab = "t", xlab = "Date", col = "blue")
+abline(v=start_year_co:2025, col=4, lty=3)
+
+boxplot(serie_Cobalt_BCC ~ floor(time(serie_Cobalt_BCC)), main="Boxplot by year Cobalt_BCC")
+year <- floor(time(serie_Cobalt_BCC))
+m <- tapply(serie_Cobalt_BCC, year, mean)
+v <- tapply(serie_Cobalt_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean Cobalt_BCC")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Cobalt_BCC)
+
+lnserie_Cobalt_BCC <- log(serie_Cobalt_BCC + 1)
+
+boxplot(lnserie_Cobalt_BCC ~ floor(time(lnserie_Cobalt_BCC)), main="Boxplot by year")
+year <- floor(time(lnserie_Cobalt_BCC))
+m <- tapply(lnserie_Cobalt_BCC, year, mean)
+v <- tapply(lnserie_Cobalt_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Cobalt_BCC)
+
+d1lnserie_Cobalt_BCC <- diff(lnserie_Cobalt_BCC)
+
+```
+
+##Artisanal Diamond BCC
+
+```{r}
+df_DiamondArt_BCC <- df_final_BCC %>%
+  dplyr::select(Date, Prod_Diamond_Art_BCC) %>%
+  filter(!is.na(Prod_Diamond_Art_BCC))
+start_year_da  <- as.numeric(format(min(df_DiamondArt_BCC$Date), "%Y"))
+start_month_da <- as.numeric(format(min(df_DiamondArt_BCC$Date), "%m"))
+serie_DiamondArt_BCC <- ts(df_DiamondArt_BCC$Prod_Diamond_Art_BCC, start = c(start_year_da, start_month_da), frequency = 12)
+plot(serie_DiamondArt_BCC, main = "Evolution of DRC Artisanal Diamond production (BCC) in 1000 carats", ylab = "1000 c", xlab = "Date", col = "blue")
+abline(v=start_year_da:2025, col=4, lty=3)
+
+boxplot(serie_DiamondArt_BCC ~ floor(time(serie_DiamondArt_BCC)), main="Boxplot by year DiamondArt_BCC")
+year <- floor(time(serie_DiamondArt_BCC))
+m <- tapply(serie_DiamondArt_BCC, year, mean)
+v <- tapply(serie_DiamondArt_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean DiamondArt_BCC")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_DiamondArt_BCC)
+
+lnserie_DiamondArt_BCC <- log(serie_DiamondArt_BCC + 1)
+
+boxplot(lnserie_DiamondArt_BCC ~ floor(time(lnserie_DiamondArt_BCC)), main="Boxplot by year")
+year <- floor(time(lnserie_DiamondArt_BCC))
+m <- tapply(lnserie_DiamondArt_BCC, year, mean)
+v <- tapply(lnserie_DiamondArt_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_DiamondArt_BCC)
+
+d1lnserie_DiamondArt_BCC <- diff(lnserie_DiamondArt_BCC)
+
+```
+
+##Gold BCC
+
+```{r}
+df_Gold_BCC <- df_final_BCC %>%
+  dplyr::select(Date, Prod_Gold_BCC) %>%
+  filter(!is.na(Prod_Gold_BCC))
+start_year_au  <- as.numeric(format(min(df_Gold_BCC$Date), "%Y"))
+start_month_au <- as.numeric(format(min(df_Gold_BCC$Date), "%m"))
+serie_Gold_BCC <- ts(df_Gold_BCC$Prod_Gold_BCC, start = c(start_year_au, start_month_au), frequency = 12)
+plot(serie_Gold_BCC, main = "Evolution of DRC Gold production (BCC) in kg", ylab = "kg", xlab = "Date", col = "blue")
+abline(v=start_year_au:2025, col=4, lty=3)
+
+boxplot(serie_Gold_BCC ~ floor(time(serie_Gold_BCC)), main="Boxplot by year Gold_BCC")
+year <- floor(time(serie_Gold_BCC))
+m <- tapply(serie_Gold_BCC, year, mean)
+v <- tapply(serie_Gold_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean Gold_BCC")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Gold_BCC)
+
+lnserie_Gold_BCC <- log(serie_Gold_BCC + 1)
+
+boxplot(lnserie_Gold_BCC ~ floor(time(lnserie_Gold_BCC)), main="Boxplot by year")
+year <- floor(time(lnserie_Gold_BCC))
+m <- tapply(lnserie_Gold_BCC, year, mean)
+v <- tapply(lnserie_Gold_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Gold_BCC)
+
+d1lnserie_Gold_BCC <- diff(lnserie_Gold_BCC)
+
+```
+
+##Cassiterite BCC
+
+```{r}
+df_Cass_BCC <- df_final_BCC %>%
+  dplyr::select(Date, Prod_Cass_BCC) %>%
+  filter(!is.na(Prod_Cass_BCC))
+start_year_ca  <- as.numeric(format(min(df_Cass_BCC$Date), "%Y"))
+start_month_ca <- as.numeric(format(min(df_Cass_BCC$Date), "%m"))
+serie_Cass_BCC <- ts(df_Cass_BCC$Prod_Cass_BCC, start = c(start_year_ca, start_month_ca), frequency = 12)
+plot(serie_Cass_BCC, main = "Evolution of DRC Cassiterite production (BCC) in t", ylab = "t", xlab = "Date", col = "blue")
+abline(v=start_year_ca:2025, col=4, lty=3)
+
+boxplot(serie_Cass_BCC ~ floor(time(serie_Cass_BCC)), main="Boxplot by year Cass_BCC")
+year <- floor(time(serie_Cass_BCC))
+m <- tapply(serie_Cass_BCC, year, mean)
+v <- tapply(serie_Cass_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean Cass_BCC")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Cass_BCC)
+
+lnserie_Cass_BCC <- log(serie_Cass_BCC + 1)
+
+boxplot(lnserie_Cass_BCC ~ floor(time(lnserie_Cass_BCC)), main="Boxplot by year")
+year <- floor(time(lnserie_Cass_BCC))
+m <- tapply(lnserie_Cass_BCC, year, mean)
+v <- tapply(lnserie_Cass_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Cass_BCC)
+
+d1lnserie_Cass_BCC <- diff(lnserie_Cass_BCC)
+
+```
+
+##Wolframite BCC
+
+```{r}
+df_Wolf_BCC <- df_final_BCC %>%
+  dplyr::select(Date, Prod_Wolf_BCC) %>%
+  filter(!is.na(Prod_Wolf_BCC))
+start_year_wo  <- as.numeric(format(min(df_Wolf_BCC$Date), "%Y"))
+start_month_wo <- as.numeric(format(min(df_Wolf_BCC$Date), "%m"))
+serie_Wolf_BCC <- ts(df_Wolf_BCC$Prod_Wolf_BCC, start = c(start_year_wo, start_month_wo), frequency = 12)
+plot(serie_Wolf_BCC, main = "Evolution of DRC Wolframite production (BCC) in t", ylab = "t", xlab = "Date", col = "blue")
+abline(v=start_year_wo:2025, col=4, lty=3)
+
+boxplot(serie_Wolf_BCC ~ floor(time(serie_Wolf_BCC)), main="Boxplot by year Wolf_BCC")
+year <- floor(time(serie_Wolf_BCC))
+m <- tapply(serie_Wolf_BCC, year, mean)
+v <- tapply(serie_Wolf_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean Wolf_BCC")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Wolf_BCC)
+
+lnserie_Wolf_BCC <- log(serie_Wolf_BCC + 1)
+
+boxplot(lnserie_Wolf_BCC ~ floor(time(lnserie_Wolf_BCC)), main="Boxplot by year")
+year <- floor(time(lnserie_Wolf_BCC))
+m <- tapply(lnserie_Wolf_BCC, year, mean)
+v <- tapply(lnserie_Wolf_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Wolf_BCC)
+
+d1lnserie_Wolf_BCC <- diff(lnserie_Wolf_BCC)
+
+```
+
+##Coltan BCC
+
+```{r}
+df_Coltan_BCC <- df_final_BCC %>%
+  dplyr::select(Date, Prod_Coltan_BCC) %>%
+  filter(!is.na(Prod_Coltan_BCC))
+start_year_cl  <- as.numeric(format(min(df_Coltan_BCC$Date), "%Y"))
+start_month_cl <- as.numeric(format(min(df_Coltan_BCC$Date), "%m"))
+serie_Coltan_BCC <- ts(df_Coltan_BCC$Prod_Coltan_BCC, start = c(start_year_cl, start_month_cl), frequency = 12)
+plot(serie_Coltan_BCC, main = "Evolution of DRC Coltan production (BCC) in t", ylab = "t", xlab = "Date", col = "blue")
+abline(v=start_year_cl:2025, col=4, lty=3)
+
+boxplot(serie_Coltan_BCC ~ floor(time(serie_Coltan_BCC)), main="Boxplot by year Coltan_BCC")
+year <- floor(time(serie_Coltan_BCC))
+m <- tapply(serie_Coltan_BCC, year, mean)
+v <- tapply(serie_Coltan_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean Coltan_BCC")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(serie_Coltan_BCC)
+
+lnserie_Coltan_BCC <- log(serie_Coltan_BCC + 1)
+
+boxplot(lnserie_Coltan_BCC ~ floor(time(lnserie_Coltan_BCC)), main="Boxplot by year")
+year <- floor(time(lnserie_Coltan_BCC))
+m <- tapply(lnserie_Coltan_BCC, year, mean)
+v <- tapply(lnserie_Coltan_BCC, year, var)
+plot(v ~ m, main="Variance vs Mean")
+abline(lm(v ~ m), col=2, lty=3)
+monthplot(lnserie_Coltan_BCC)
+
+d1lnserie_Coltan_BCC <- diff(lnserie_Coltan_BCC)
+
+```
+
+#LAG ANALYSIS WITH CCF
+
+##Lag Analysis of IMF Series vs events
+Gold price influences violence negatively in the same month and 8 month later 
+
+```{r}
+data_ccf_Gold <- ts.intersect(d1srserie_events, d1lnserie_Gold)
+colnames(data_ccf_Gold) <- c("Violence", "Price_Gold")
+
+ccf(data_ccf_Gold[,2], data_ccf_Gold[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Gold Price vs Violence Variation",
+    ylab = "Correlation")
+
+data_ccf_Tin <- ts.intersect(d1srserie_events, d1lnserie_Tin)
+colnames(data_ccf_Tin) <- c("Violence", "Price_Tin")
+
+ccf(data_ccf_Tin[,2], data_ccf_Tin[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Tin Price vs Violence Variation",
+    ylab = "Correlation")
+
+data_ccf_Copper <- ts.intersect(d1srserie_events, d1lnserie_Copper)
+colnames(data_ccf_Copper) <- c("Violence", "Price_Copper")
+
+ccf(data_ccf_Copper[,2], data_ccf_Copper[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Copper Price vs Violence Variation",
+    ylab = "Correlation")
+
+data_ccf_Cobalt <- ts.intersect(d1srserie_events, d1lnserie_Cobalt)
+colnames(data_ccf_Cobalt) <- c("Violence", "Price_Cobalt")
+
+ccf(data_ccf_Cobalt[,2], data_ccf_Cobalt[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Cobalt Price vs Violence Variation",
+    ylab = "Correlation")
+
+data_ccf_Diamond <- ts.intersect(d1srserie_events, d1lnserie_Diamond)
+colnames(data_ccf_Diamond) <- c("Violence", "Price_Diamond")
+
+ccf(data_ccf_Diamond[,2], data_ccf_Diamond[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Diamond Price vs Violence Variation",
+    ylab = "Correlation")
+```
+
+##Lag Analysis of IMF Series vs fatalities
+
+Fatalities influences gold price negatively in 4 months 
+Gold influences fatalities negatively in the same month
+Tin influences fatalities negatively in 7 months
+```{r}
+data_ccf_Gold <- ts.intersect(d1srserie_fatalities, d1lnserie_Gold)
+colnames(data_ccf_Gold) <- c("Fatalities", "Price_Gold")
+
+ccf(data_ccf_Gold[,2], data_ccf_Gold[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Gold Price vs Fatalities Variation",
+    ylab = "Correlation")
+
+data_ccf_Tin <- ts.intersect(d1srserie_fatalities, d1lnserie_Tin)
+colnames(data_ccf_Tin) <- c("Fatalities", "Price_Tin")
+
+ccf(data_ccf_Tin[,2], data_ccf_Tin[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Tin Price vs Fatalities Variation",
+    ylab = "Correlation")
+
+data_ccf_Copper <- ts.intersect(d1srserie_fatalities, d1lnserie_Copper)
+colnames(data_ccf_Copper) <- c("Fatalities", "Price_Copper")
+
+ccf(data_ccf_Copper[,2], data_ccf_Copper[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Copper Price vs Fatalities Variation",
+    ylab = "Correlation")
+
+data_ccf_Cobalt <- ts.intersect(d1srserie_fatalities, d1lnserie_Cobalt)
+colnames(data_ccf_Cobalt) <- c("Fatalities", "Price_Cobalt")
+
+ccf(data_ccf_Cobalt[,2], data_ccf_Cobalt[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Cobalt Price vs Fatalities Variation",
+    ylab = "Correlation")
+
+data_ccf_Diamond <- ts.intersect(d1srserie_fatalities, d1lnserie_Diamond)
+colnames(data_ccf_Diamond) <- c("Fatalities", "Price_Diamond")
+
+ccf(data_ccf_Diamond[,2], data_ccf_Diamond[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Diamond Price vs Fatalities Variation",
+    ylab = "Correlation")
+```
+
+##Lag Analysis of Asian Metal vs events
+
+Copper conc influences violence negatively in 8 months
+
+```{r}
+data_ccf_Tantalum_AM <- ts.intersect(d1srserie_events, d1lnserie_Tantalum_AM)
+colnames(data_ccf_Tantalum_AM) <- c("Violence", "Price_Tantalum_AM")
+
+ccf(data_ccf_Tantalum_AM[,2], data_ccf_Tantalum_AM[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Tantalum_AM Price vs Violence Variation",
+    ylab = "Correlation")
+
+data_ccf_Tin_AM <- ts.intersect(d1srserie_events, d1lnserie_Tin_AM)
+colnames(data_ccf_Tin_AM) <- c("Violence", "Price_Tin_AM")
+
+ccf(data_ccf_Tin_AM[,2], data_ccf_Tin_AM[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Tin_AM Price vs Violence Variation",
+    ylab = "Correlation")
+
+data_ccf_Tungsten_AM <- ts.intersect(d1srserie_events, d2lnserie_Tungsten_AM)
+colnames(data_ccf_Tungsten_AM) <- c("Violence", "Price_Tungsten_AM")
+
+ccf(data_ccf_Tungsten_AM[,2], data_ccf_Tungsten_AM[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Tungsten_AM Price vs Violence Variation",
+    ylab = "Correlation")
+
+data_ccf_Copper_AM <- ts.intersect(d1srserie_events, d1serie_Copper_AM)
+colnames(data_ccf_Copper_AM) <- c("Violence", "Price_Copper_AM")
+
+ccf(data_ccf_Copper_AM[,2], data_ccf_Copper_AM[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Copper_AM Price vs Violence Variation",
+    ylab = "Correlation")
+
+data_ccf_Cobalt_AM <- ts.intersect(d1srserie_events, d1lnserie_Cobalt_AM)
+colnames(data_ccf_Cobalt_AM) <- c("Violence", "Price_Cobalt_AM")
+
+ccf(data_ccf_Cobalt_AM[,2], data_ccf_Cobalt_AM[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Cobalt_AM Price vs Violence Variation",
+    ylab = "Correlation")
+```
+
+##Lag Analysis of Asian Metal vs fatalities
+
+Cobalt influences fatalities in 4 months
+```{r}
+data_ccf_Tantalum_AM <- ts.intersect(d1srserie_fatalities, d1lnserie_Tantalum_AM)
+colnames(data_ccf_Tantalum_AM) <- c("Fatalities", "Price_Tantalum_AM")
+
+ccf(data_ccf_Tantalum_AM[,2], data_ccf_Tantalum_AM[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Tanlum_AM Price vs Fatalities Variation",
+    ylab = "Correlation")
+
+data_ccf_Tin_AM <- ts.intersect(d1srserie_fatalities, d1lnserie_Tin_AM)
+colnames(data_ccf_Tin_AM) <- c("Fatalities", "Price_Tin_AM")
+
+ccf(data_ccf_Tin_AM[,2], data_ccf_Tin_AM[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Tin_AM Price vs Fatalities Variation",
+    ylab = "Correlation")
+
+data_ccf_Tungsten_AM <- ts.intersect(d1srserie_fatalities, d1lnserie_Tungsten_AM)
+colnames(data_ccf_Tungsten_AM) <- c("Fatalities", "Price_Tungsten_AM")
+
+ccf(data_ccf_Tungsten_AM[,2], data_ccf_Tungsten_AM[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Tungsten_AM Price vs Fatalities Variation",
+    ylab = "Correlation")
+
+data_ccf_Copper_AM <- ts.intersect(d1srserie_fatalities, d1serie_Copper_AM)
+colnames(data_ccf_Copper_AM) <- c("Fatalities", "Price_Copper_AM")
+
+ccf(data_ccf_Copper_AM[,2], data_ccf_Copper_AM[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Copper_AM Price vs Violence Variation",
+    ylab = "Correlation")
+
+data_ccf_Cobalt_AM <- ts.intersect(d1srserie_fatalities, d1lnserie_Cobalt_AM)
+colnames(data_ccf_Cobalt_AM) <- c("Fatalities", "Price_Cobalt_AM")
+
+ccf(data_ccf_Cobalt_AM[,2], data_ccf_Cobalt_AM[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Cobalt_AM Price vs Fatalities Variation",
+    ylab = "Correlation")
+```
+
+##Lag Analysis of ICSG vs events
+High correlation between DRC Prod and Violent events (endogenous variable)
+
+Violence and production of copper in the world without RDC influcence each other both positively and negatively
+
+```{r}
+data_ccf_Prod_DRC <- ts.intersect(d1srserie_events, d1lnserie_Prod_DRC)
+colnames(data_ccf_Prod_DRC) <- c("Violence", "_Prod_DRC")
+
+ccf(data_ccf_Prod_DRC[,2], data_ccf_Prod_DRC[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Prod_DRC  vs Violence Variation",
+    ylab = "Correlation")
+
+data_ccf_Prod_World_NoDRC <- ts.intersect(d1srserie_events, d1lnserie_Prod_World_NoDRC)
+colnames(data_ccf_Prod_World_NoDRC) <- c("Violence", "_Prod_World_NoDRC")
+
+ccf(data_ccf_Prod_World_NoDRC[,2], data_ccf_Prod_World_NoDRC[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Prod_World_NoDRC  vs Violence Variation",
+    ylab = "Correlation")
+```
+
+##Lag Analysis of ICSG vs fatalities
+
+```{r}
+data_ccf_Prod_DRC <- ts.intersect(d1srserie_fatalities, d1lnserie_Prod_DRC)
+colnames(data_ccf_Prod_DRC) <- c("Fatalities", "_Prod_DRC")
+
+ccf(data_ccf_Prod_DRC[,2], data_ccf_Prod_DRC[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Prod_DRC  vs Fatalities Variation",
+    ylab = "Correlation")
+
+data_ccf_Prod_World_NoDRC <- ts.intersect(d1srserie_fatalities, d1lnserie_Prod_World_NoDRC)
+colnames(data_ccf_Prod_World_NoDRC) <- c("Fatalities", "_Prod_World_NoDRC")
+
+ccf(data_ccf_Prod_World_NoDRC[,2], data_ccf_Prod_World_NoDRC[,1], 
+    lag.max = 12, 
+    main = "CCF : Shock on Prod_World_NoDRC  vs Fatalities Variation",
+    ylab = "Correlation")
+```
+
+##Lag Analysis of BCC vs events
+```{r}
+data_ccf_Copper_BCC <- ts.intersect(d1srserie_events, d1lnserie_Copper_BCC)
+colnames(data_ccf_Copper_BCC) <- c("Violence", "Copper_BCC")
+ccf(data_ccf_Copper_BCC[,2], data_ccf_Copper_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Copper vs Violence Variation", ylab = "Correlation")
+
+data_ccf_Cobalt_BCC <- ts.intersect(d1srserie_events, d1lnserie_Cobalt_BCC)
+colnames(data_ccf_Cobalt_BCC) <- c("Violence", "Cobalt_BCC")
+ccf(data_ccf_Cobalt_BCC[,2], data_ccf_Cobalt_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Cobalt vs Violence Variation", ylab = "Correlation")
+
+data_ccf_DiamondArt_BCC <- ts.intersect(d1srserie_events, d1lnserie_DiamondArt_BCC)
+colnames(data_ccf_DiamondArt_BCC) <- c("Violence", "DiamondArt_BCC")
+ccf(data_ccf_DiamondArt_BCC[,2], data_ccf_DiamondArt_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Artisanal Diamond vs Violence Variation", ylab = "Correlation")
+
+data_ccf_Gold_BCC <- ts.intersect(d1srserie_events, d1lnserie_Gold_BCC)
+colnames(data_ccf_Gold_BCC) <- c("Violence", "Gold_BCC")
+ccf(data_ccf_Gold_BCC[,2], data_ccf_Gold_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Gold vs Violence Variation", ylab = "Correlation")
+
+data_ccf_Cass_BCC <- ts.intersect(d1srserie_events, d1lnserie_Cass_BCC)
+colnames(data_ccf_Cass_BCC) <- c("Violence", "Cass_BCC")
+ccf(data_ccf_Cass_BCC[,2], data_ccf_Cass_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Cassiterite vs Violence Variation", ylab = "Correlation")
+
+data_ccf_Wolf_BCC <- ts.intersect(d1srserie_events, d1lnserie_Wolf_BCC)
+colnames(data_ccf_Wolf_BCC) <- c("Violence", "Wolf_BCC")
+ccf(data_ccf_Wolf_BCC[,2], data_ccf_Wolf_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Wolframite vs Violence Variation", ylab = "Correlation")
+
+data_ccf_Coltan_BCC <- ts.intersect(d1srserie_events, d1lnserie_Coltan_BCC)
+colnames(data_ccf_Coltan_BCC) <- c("Violence", "Coltan_BCC")
+ccf(data_ccf_Coltan_BCC[,2], data_ccf_Coltan_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Coltan vs Violence Variation", ylab = "Correlation")
+
+```
+
+##Lag Analysis of BCC vs fatalities
+```{r}
+data_ccf_Copper_BCC <- ts.intersect(d1srserie_fatalities, d1lnserie_Copper_BCC)
+colnames(data_ccf_Copper_BCC) <- c("Fatalities", "Copper_BCC")
+ccf(data_ccf_Copper_BCC[,2], data_ccf_Copper_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Copper vs Fatalities Variation", ylab = "Correlation")
+
+data_ccf_Cobalt_BCC <- ts.intersect(d1srserie_fatalities, d1lnserie_Cobalt_BCC)
+colnames(data_ccf_Cobalt_BCC) <- c("Fatalities", "Cobalt_BCC")
+ccf(data_ccf_Cobalt_BCC[,2], data_ccf_Cobalt_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Cobalt vs Fatalities Variation", ylab = "Correlation")
+
+data_ccf_DiamondArt_BCC <- ts.intersect(d1srserie_fatalities, d1lnserie_DiamondArt_BCC)
+colnames(data_ccf_DiamondArt_BCC) <- c("Fatalities", "DiamondArt_BCC")
+ccf(data_ccf_DiamondArt_BCC[,2], data_ccf_DiamondArt_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Artisanal Diamond vs Fatalities Variation", ylab = "Correlation")
+
+data_ccf_Gold_BCC <- ts.intersect(d1srserie_fatalities, d1lnserie_Gold_BCC)
+colnames(data_ccf_Gold_BCC) <- c("Fatalities", "Gold_BCC")
+ccf(data_ccf_Gold_BCC[,2], data_ccf_Gold_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Gold vs Fatalities Variation", ylab = "Correlation")
+
+data_ccf_Cass_BCC <- ts.intersect(d1srserie_fatalities, d1lnserie_Cass_BCC)
+colnames(data_ccf_Cass_BCC) <- c("Fatalities", "Cass_BCC")
+ccf(data_ccf_Cass_BCC[,2], data_ccf_Cass_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Cassiterite vs Fatalities Variation", ylab = "Correlation")
+
+data_ccf_Wolf_BCC <- ts.intersect(d1srserie_fatalities, d1lnserie_Wolf_BCC)
+colnames(data_ccf_Wolf_BCC) <- c("Fatalities", "Wolf_BCC")
+ccf(data_ccf_Wolf_BCC[,2], data_ccf_Wolf_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Wolframite vs Fatalities Variation", ylab = "Correlation")
+
+data_ccf_Coltan_BCC <- ts.intersect(d1srserie_fatalities, d1lnserie_Coltan_BCC)
+colnames(data_ccf_Coltan_BCC) <- c("Fatalities", "Coltan_BCC")
+ccf(data_ccf_Coltan_BCC[,2], data_ccf_Coltan_BCC[,1], lag.max = 12,
+    main = "CCF : BCC Coltan vs Fatalities Variation", ylab = "Correlation")
+
+```
+
+#LAG SELECTION AND GRANGER CAUSALITY TESTS (ALL VARIABLES)
+
+Each mineral is tested against conflict in both directions. The lag is chosen by
+VARselect (SC criterion), and n is the number of overlapping observations used by
+each test, so the sample of every test is visible directly in the table.
+
+```{r}
+granger_pair <- function(conf, miner, name) {
+  d <- ts.intersect(conf, miner)
+  colnames(d) <- c("Conf", "Min")
+  k <- as.integer(VARselect(d, lag.max = 6, type = "const")$selection["SC(n)"])
+  if (is.na(k) || k < 1) k <- 1
+  g1 <- grangertest(Conf ~ Min, order = k, data = d)
+  g2 <- grangertest(Min ~ Conf, order = k, data = d)
+  data.frame(Mineral = name, Lag = k, n = nrow(d),
+             F_Min_Conf = round(g1$F[2], 3), p_Min_Conf = round(g1[["Pr(>F)"]][2], 4),
+             F_Conf_Min = round(g2$F[2], 3), p_Conf_Min = round(g2[["Pr(>F)"]][2], 4),
+             row.names = NULL)
+}
+
+granger_table <- function(conf) {
+  rbind(
+    granger_pair(conf, d1lnserie_Gold, "IMF_Gold"),
+    granger_pair(conf, d1lnserie_Tin, "IMF_Tin"),
+    granger_pair(conf, d1lnserie_Copper, "IMF_Copper"),
+    granger_pair(conf, d1lnserie_Cobalt, "IMF_Cobalt"),
+    granger_pair(conf, d1lnserie_Diamond, "FRED_Diamond"),
+    granger_pair(conf, d1lnserie_Tantalum_AM, "AM_Tantalum"),
+    granger_pair(conf, d1lnserie_Tin_AM, "AM_Tin"),
+    granger_pair(conf, d2lnserie_Tungsten_AM, "AM_Tungsten"),
+    granger_pair(conf, d1serie_Copper_AM, "AM_Copper"),
+    granger_pair(conf, d1lnserie_Cobalt_AM, "AM_Cobalt"),
+    granger_pair(conf, d1lnserie_Prod_DRC, "Prod_DRC"),
+    granger_pair(conf, d1lnserie_Prod_World_NoDRC, "Prod_World"),
+    granger_pair(conf, d1lnserie_Copper_BCC, "BCC_Copper"),
+    granger_pair(conf, d1lnserie_Cobalt_BCC, "BCC_Cobalt"),
+    granger_pair(conf, d1lnserie_DiamondArt_BCC, "BCC_DiamondArt"),
+    granger_pair(conf, d1lnserie_Gold_BCC, "BCC_Gold"),
+    granger_pair(conf, d1lnserie_Cass_BCC, "BCC_Cass"),
+    granger_pair(conf, d1lnserie_Wolf_BCC, "BCC_Wolf"),
+    granger_pair(conf, d1lnserie_Coltan_BCC, "BCC_Coltan")
+  )
+}
+
+granger_events <- granger_table(d1srserie_events)
+print("=== Granger causality vs Violent Events (Min_Conf = mineral drives conflict) ===")
+print(granger_events, row.names = FALSE)
+
+granger_fatalities <- granger_table(d1srserie_fatalities)
+print("=== Granger causality vs Fatalities ===")
+print(granger_fatalities, row.names = FALSE)
+```
+
+#MULTICOLLINEARITY CHECK BY SPECIFICATION
+
+Each specification is checked on its own sample, so every matrix uses the full
+window available for that set of variables, not the shortest one.
+
+##Reference (IMF + FRED + ICSG)
+```{r}
+data_ref <- ts.intersect(
+  d1lnserie_Gold, d1lnserie_Tin, d1lnserie_Copper, d1lnserie_Cobalt, d1lnserie_Diamond,
+  d1lnserie_Prod_DRC, d1lnserie_Prod_World_NoDRC
+)
+colnames(data_ref) <- c("Gold","Tin","Copper","Cobalt","Diamond","Prod_DRC","Prod_World")
+corrplot(cor(data_ref), method="color", type="upper", addCoef.col="black",
+         number.cex=0.7, tl.col="black", tl.srt=45, main="Reference specification",mar=c(0,0,1.5,0))
+```
+
+##AsianMetal specification
+```{r}
+data_am <- ts.intersect(
+  d1lnserie_Gold, d1lnserie_Tin, d1lnserie_Copper, d1lnserie_Cobalt, d1lnserie_Diamond,
+  d1lnserie_Tantalum_AM, d1lnserie_Tin_AM, d2lnserie_Tungsten_AM, d1serie_Copper_AM, d1lnserie_Cobalt_AM,
+  d1lnserie_Prod_DRC, d1lnserie_Prod_World_NoDRC
+)
+colnames(data_am) <- c("Gold","Tin","Copper","Cobalt","Diamond",
+                      "AM_Tantalum","AM_Tin","AM_Tungsten","AM_Copper","AM_Cobalt",
+                      "Prod_DRC","Prod_World")
+corrplot(cor(data_am), method="color", type="upper", tl.col="black", tl.srt=45,
+         number.cex=0.6, main="AsianMetal specification",mar=c(0,0,1.5,0))
+```
+
+##BCC specification
+```{r}
+data_bcc <- ts.intersect(
+  d1lnserie_Gold, d1lnserie_Tin, d1lnserie_Copper, d1lnserie_Cobalt, d1lnserie_Diamond,
+  d1lnserie_Prod_World_NoDRC,
+  d1lnserie_Copper_BCC, d1lnserie_Cobalt_BCC, d1lnserie_DiamondArt_BCC, d1lnserie_Gold_BCC,
+  d1lnserie_Cass_BCC, d1lnserie_Wolf_BCC, d1lnserie_Coltan_BCC
+)
+colnames(data_bcc) <- c("Gold","Tin","Copper","Cobalt","Diamond","Prod_World",
+                      "BCC_Copper","BCC_Cobalt","BCC_DiamondArt","BCC_Gold","BCC_Cass","BCC_Wolf","BCC_Coltan")
+corrplot(cor(data_bcc), method="color", type="upper", tl.col="black", tl.srt=45,
+         number.cex=0.6, main="BCC specification",mar=c(0,0,1.5,0))
+```
