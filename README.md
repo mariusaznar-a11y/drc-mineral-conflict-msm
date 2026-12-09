@@ -13,7 +13,7 @@ armed conflict intensity in the Democratic Republic of the Congo (ACLED).
 - **Executive summary (6 pages):** [`MT_Summary_ENG_AZNAR_Marius.pdf`](MT_Summary_ENG_AZNAR_Marius.pdf)
 - **Full thesis (UPCommons):** [hdl.handle.net/2117/482138](https://hdl.handle.net/2117/482138)
 
-![Spatial overlap between armed conflict and mining titles in the DRC (1997–2025)](assets/Map_Conflicts_Events.png)
+![Spatial overlap between armed conflict and mining titles in the DRC (1997–2025)](assets/Map_Conflicts_Events.jpg)
 
 ## Key findings
 
@@ -28,9 +28,9 @@ armed conflict intensity in the Democratic Republic of the Congo (ACLED).
   regime ($R^2 = 0.06$) driven by mass-atrocity spikes largely disconnected from
   monthly market variables.
 - **Historical alignment:** Smoothed regime probabilities track documented
-  security and market breaks—including the Second Congo War, the 2008 financial
+  security and market breaks, including the Second Congo War, the 2008 financial
   crisis, Dodd-Frank Section 1502, the 2018 Mining Code revision and cobalt peak,
-  and the M23 resurgences—without break dates imposed a priori.
+  and the M23 resurgences, without break dates imposed a priori.
 - **Data sourcing and robustness:** Main findings are cross-checked against
   upstream concentrate series (AsianMetal) and hand-transcribed Central Bank of
   the Congo (BCC) monthly production bulletins over shorter windows (2006–2025
